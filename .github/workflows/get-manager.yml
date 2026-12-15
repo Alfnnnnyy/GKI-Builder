@@ -359,14 +359,14 @@ jobs:
         id: add_NOMOUNT
         continue-on-error: true
         run: |
-          echo "下载官方 NoMount 模块 (v2.2.0)..."
+          echo "下载官方 NoMount 最新模块..."
           mkdir -p nomount-module
-          REL_JSON=$(curl -fsSL "https://api.github.com/repos/maxsteeel/nomount/releases/tags/v2.2.0" 2>/dev/null || curl -fsSL "https://api.github.com/repos/maxsteeel/nomount/releases/latest" 2>/dev/null)
+          REL_JSON=$(curl -fsSL "https://api.github.com/repos/maxsteeel/nomount/releases/latest" 2>/dev/null || true)
           DL_URL=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name | endswith(".zip") and (contains("debug") | not)) | .browser_download_url' | head -n 1)
           FILE_NAME=$(echo "$REL_JSON" | jq -r '.assets[] | select(.name | endswith(".zip") and (contains("debug") | not)) | .name' | head -n 1)
           if [ -z "$DL_URL" ] || [ "$DL_URL" == "null" ]; then
-            DL_URL="https://github.com/maxsteeel/nomount/releases/download/v2.2.0/NoMount-v2.2.0-release-605.zip"
-            FILE_NAME="NoMount-v2.2.0-release-605.zip"
+            DL_URL="https://github.com/maxsteeel/nomount/releases/download/v2.3.1/NoMount-v2.3.1-release-785.zip"
+            FILE_NAME="NoMount-v2.3.1-release-785.zip"
           fi
           echo "下载 NoMount 模块: $DL_URL"
           curl -fL -o "nomount-module/$FILE_NAME" "$DL_URL"
