@@ -1340,7 +1340,24 @@ jobs:
           gzip -n -k -f -9 ./Image > ./Image.gz
 
       - name: 创建 AnyKernel3 压缩包
+        env:
+          ANDROID_VERSION: ${{ inputs.android_version }}
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+          SUB_LEVEL: ${{ inputs.sub_level }}
+          OS_PATCH_LEVEL: ${{ inputs.os_patch_level }}
+          KSU_VARIANT: ${{ inputs.ksu_variant }}
+          ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+          BUILD_NOMOUNT: ${{ inputs.build_nomount }}
+          USE_ZRAM: ${{ inputs.use_zram }}
+          USE_BBR: ${{ inputs.use_bbr }}
+          USE_BBG: ${{ inputs.use_bbg }}
+          CVE_PATCH: ${{ inputs.cve_2026_43499_patch }}
+          USE_REKERNEL: ${{ inputs.use_rekernel }}
+          DROIDSPACES: ${{ inputs.droidspaces }}
         run: |
+          if [ -f "$GITHUB_WORKSPACE/scripts/customize_anykernel.sh" ]; then
+            bash "$GITHUB_WORKSPACE/scripts/customize_anykernel.sh" "$ANYKERNEL3"
+          fi
           cd "$ANYKERNEL3"
           ZIP_NAME="${{ inputs.android_version }}-${{ inputs.kernel_version }}.${{ inputs.sub_level }}-${{ inputs.os_patch_level }}-AnyKernel3.zip"
           mv ../Image ./Image
