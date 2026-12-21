@@ -224,6 +224,67 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"
           cd "$KERNEL_ROOT/common"
           patch -p1 --forward < "$ACTION_BUILD/patches/unicode_bypass_fix_6.1+.patch" || true
+          python3 - <<'PY'
+          from pathlib import Path
+
+          # 1. Register LineageOS/Lunaris adbroot* SELinux types in SUSFS SUS_TYPE_HLIST
+          #    (only affects app UIDs >= 10000 when selinux_hide is running).
+          rules_c = Path("drivers/kernelsu/selinux/rules.c")
+          if rules_c.is_file():
+              src = rules_c.read_text(encoding="utf-8")
+              if "rom_sus_types" not in src:
+                  hdr_anchor = '#include "sepolicy.h"\n'
+                  rule_anchor = '    ksu_type(db, KERNEL_SU_FILE, "file_type");\n'
+                  assert hdr_anchor in src, "Missing sepolicy.h include in rules.c"
+                  assert rule_anchor in src, "Missing KERNEL_SU_FILE ksu_type in rules.c"
+                  src = src.replace(
+                      hdr_anchor,
+                      hdr_anchor
+                      + "#ifdef CONFIG_KSU_SUSFS\n"
+                      + "extern int susfs_add_sus_type(const char *secctx, u32 type_value);\n"
+                      + "#endif\n",
+                      1,
+                  )
+                  src = src.replace(
+                      rule_anchor,
+                      rule_anchor
+                      + "#ifdef CONFIG_KSU_SUSFS\n"
+                      + "    {\n"
+                      + "        static const char * const rom_sus_types[] = {\n"
+                      + '            "adbroot", "adbroot_exec", "adbroot_data_file", "adbroot_service"\n'
+                      + "        };\n"
+                      + "        size_t ri;\n"
+                      + "        for (ri = 0; ri < sizeof(rom_sus_types) / sizeof(rom_sus_types[0]); ri++) {\n"
+                      + "            struct type_datum *rtd = symtab_search(&db->p_types, rom_sus_types[ri]);\n"
+                      + "            if (rtd)\n"
+                      + "                susfs_add_sus_type(rom_sus_types[ri], rtd->value);\n"
+                      + "        }\n"
+                      + "    }\n"
+                      + "#endif\n",
+                      1,
+                  )
+                  rules_c.write_text(src, encoding="utf-8")
+                  print("Patched drivers/kernelsu/selinux/rules.c for adbroot SUS_TYPE_HLIST")
+
+          # 2. Extend SUSFS kallsyms symbol hide to cover BakaSU, NoMount, and BBG symbols
+          ks = Path("scripts/kallsyms.c")
+          ksrc = ks.read_text(encoding="utf-8")
+          k_anchor = "\tif (ksu_susfs_symbol_hide)\n"
+          assert k_anchor in ksrc, "Missing ksu_susfs_symbol_hide check in scripts/kallsyms.c"
+          if 'strstr(name, "nomount")' not in ksrc:
+              k_inject = (
+                  "\tif (ksu_susfs_symbol_hide) {\n"
+                  '\t\tif (strstr(name, "ksu_") || strstr(name, "ksud") ||\n'
+                  '\t\t    strstr(name, "kernelsu") || strstr(name, "susfs") ||\n'
+                  '\t\t    strstr(name, "nomount") || strstr(name, "baseband_guard") ||\n'
+                  '\t\t    !strncmp(name, "bbg_", 4))\n'
+                  "\t\t\treturn true;\n"
+                  "\t}\n"
+              )
+              ksrc = ksrc.replace(k_anchor, k_inject + k_anchor, 1)
+              ks.write_text(ksrc, encoding="utf-8")
+              print("Patched scripts/kallsyms.c for BakaSU/NoMount/BBG symbol hide")
+          PY
 
       - name: Apply CVE-2026-98260, 98499, 99491 patches
         if: inputs.apply_cve_patches
