@@ -266,6 +266,28 @@ jobs:
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           sed -i 's/-dirty//g' scripts/setlocalversion || true
+          test -f kernel/module/gki_module.c
+          cat <<'EOF' > kernel/module/gki_module.c
+          // SPDX-License-Identifier: GPL-2.0-only
+          #include <linux/kernel.h>
+
+          /*
+           * Allow stock Lunaris /system_dlkm .ko (signed by Lunaris's build key)
+           * to load without -EACCES while keeping CONFIG_MODULE_SIG_PROTECT=y
+           * (preserves struct module ABI and avoids TAINT_UNSIGNED_MODULE).
+           */
+          bool gki_is_module_protected_export(const char *name)
+          {
+          	(void)name;
+          	return false;
+          }
+
+          bool gki_is_module_unprotected_symbol(const char *name)
+          {
+          	(void)name;
+          	return true;
+          }
+          EOF
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig vendor/pineapple_GKI.config vendor/peridot_GKI.config
 
           SC="./scripts/config --file out/.config"
