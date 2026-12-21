@@ -53,9 +53,9 @@ on:
         type: boolean
         default: true
       use_zram:
-        description: "Enable ZRAM LZ4KD/LZ4HC built-in (CONFIG_ZRAM=y)"
+        description: "Enable ZRAM LZ4KD/LZ4HC built-in (must stay false on Lunaris for system_dlkm_modprobe.sh)"
         type: boolean
-        default: true
+        default: false
       use_bbg:
         description: "Enable Baseband Guard (BBG)"
         type: boolean
@@ -265,6 +265,7 @@ jobs:
       - name: Configure Lunaris-compatible defconfig
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
+          sed -i 's/-dirty//g' scripts/setlocalversion || true
           make O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 gki_defconfig vendor/pineapple_GKI.config vendor/peridot_GKI.config
 
           SC="./scripts/config --file out/.config"
@@ -307,6 +308,9 @@ jobs:
           if [ "${{ inputs.use_bbr }}" = "true" ]; then
             $SC --enable TCP_CONG_ADVANCED \
                 --enable TCP_CONG_BBR \
+                --disable TCP_CONG_BIC \
+                --disable TCP_CONG_WESTWOOD \
+                --disable TCP_CONG_HTCP \
                 --disable DEFAULT_CUBIC \
                 --enable DEFAULT_BBR \
                 --set-str DEFAULT_TCP_CONG "bbr" \
@@ -341,6 +345,10 @@ jobs:
       - name: Compile Image & vmlinux.symvers
         id: compile
         working-directory: ${{ env.KERNEL_ROOT }}/common
+        env:
+          KBUILD_BUILD_USER: build-user
+          KBUILD_BUILD_HOST: build-host
+          KBUILD_BUILD_VERSION: "1"
         run: |
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
           set -o pipefail
