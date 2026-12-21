@@ -344,7 +344,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/build-logs"
           set -o pipefail
-          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" Image vmlinux.symvers \
+          make -j"$(nproc)" O=out ARCH=arm64 LLVM=1 LLVM_IAS=1 CC="ccache clang" Image \
             2>&1 | tee "$GITHUB_WORKSPACE/build-logs/compile.log"
           strings out/arch/arm64/boot/Image | grep -m 1 'Linux version'
 
@@ -356,9 +356,15 @@ jobs:
           if [ "${{ inputs.use_zram }}" = "true" ]; then
             EXTRA="--builtin-zram"
           fi
+          SYMVERS="$KERNEL_ROOT/common/out/vmlinux.symvers"
+          [ ! -f "$SYMVERS" ] && SYMVERS="$KERNEL_ROOT/common/out/Module.symvers"
+          if [ ! -f "$SYMVERS" ]; then
+            echo "::error::Neither vmlinux.symvers nor Module.symvers was generated"
+            exit 1
+          fi
           set +e
           python3 "$GITHUB_WORKSPACE/scripts/verify_modversions.py" \
-            --symvers "$KERNEL_ROOT/common/out/vmlinux.symvers" \
+            --symvers "$SYMVERS" \
             --baseline "$GITHUB_WORKSPACE/config/peridot_lunaris_symvers.txt" \
             --report "$GITHUB_WORKSPACE/crc-report.txt" \
             $EXTRA
