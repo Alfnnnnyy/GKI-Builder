@@ -447,6 +447,9 @@ jobs:
             "Official"|"BakaSU")
               BRANCH="-s main"
               ;;
+            "FinaSU")
+              BRANCH="v2.1.1"
+              ;;
             "SukiSU")
               if [ "${{ inputs.enable_susfs }}" = "false" ]; then
                 BRANCH="-s main"
@@ -517,6 +520,32 @@ jobs:
               echo "添加 BakaSU..."
               curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash $BRANCH
               ;;
+            "FinaSU")
+              echo "添加 FinaSU (stable v2.1.1)..."
+              curl -LSs "https://raw.githubusercontent.com/LyraVoid/FinaSU/v2.1.1/kernel/setup.sh" | bash -s v2.1.1
+              python3 -c '
+              from pathlib import Path
+              kb = Path("FinaSU/kernel/Kbuild")
+              assert kb.is_file(), "Missing FinaSU/kernel/Kbuild"
+              src = kb.read_text(encoding="utf-8")
+              anchor = "ifdef KSU_EXPECTED_SIZE2\n"
+              assert anchor in src, "Missing KSU_EXPECTED_SIZE2 anchor in FinaSU/kernel/Kbuild"
+              inject = (
+                  "ifndef KSU_EXPECTED_SIZE2\n"
+                  "KSU_EXPECTED_SIZE2 := 0x02cc\n"
+                  "endif\n"
+                  "ifndef KSU_EXPECTED_HASH2\n"
+                  "KSU_EXPECTED_HASH2 := 2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458\n"
+                  "endif\n"
+                  "ifndef KSU_SECOND_SIGNATURE_RELEASE\n"
+                  "KSU_SECOND_SIGNATURE_RELEASE := 1\n"
+                  "endif\n\n"
+              )
+              if "2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458" not in src:
+                  kb.write_text(src.replace(anchor, inject + anchor, 1), encoding="utf-8")
+                  print("Embedded official FinaSU v2.1.1 release manager signature into FinaSU/kernel/Kbuild")
+              '
+              ;;
             *)
               if [ -z "$LEGACY_SUKISU_CONFIG" ]; then
                 echo "未知变体: ${{ inputs.ksu_variant }}" >&2
@@ -529,6 +558,9 @@ jobs:
 
           if [ -d "KernelSU/.git" ]; then
             KSU_LATEST_COMMIT_DATE=$(git -C KernelSU log -1 --date=format:'%Y-%m-%d %H:%M:%S %z' --format='%cd')
+            echo "KSU_LATEST_COMMIT_DATE=$KSU_LATEST_COMMIT_DATE" >> $GITHUB_ENV
+          elif [ -d "FinaSU/.git" ]; then
+            KSU_LATEST_COMMIT_DATE=$(git -C FinaSU log -1 --date=format:'%Y-%m-%d %H:%M:%S %z' --format='%cd')
             echo "KSU_LATEST_COMMIT_DATE=$KSU_LATEST_COMMIT_DATE" >> $GITHUB_ENV
           else
             echo "KSU_LATEST_COMMIT_DATE=未知" >> $GITHUB_ENV
@@ -1015,6 +1047,14 @@ jobs:
             fi
           fi
 
+          if [ "${{ inputs.ksu_variant }}" == "FinaSU" ]; then
+            {
+              echo "CONFIG_KALLSYMS=y"
+              echo "CONFIG_KALLSYMS_ALL=y"
+              echo "CONFIG_HEADERS_INSTALL=y"
+            } >> "$DEFCONFIG"
+          fi
+
           sed -i 's/check_defconfig//' ./common/build.config.gki
 
       - name: 添加 SUSFS 配置
@@ -1030,9 +1070,14 @@ jobs:
             CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
             CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
             CONFIG_KSU_SUSFS_OPEN_REDIRECT \
-            CONFIG_KSU_SUSFS_SUS_MAP; do
+            CONFIG_KSU_SUSFS_SUS_MAP \
+            CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER; do
             echo "${cfg}=y" >> "$DEFCONFIG"
           done
+          if [ "${{ inputs.ksu_variant }}" == "FinaSU" ]; then
+            sed -i 's/^CONFIG_KSU_HOOK_TRACEPOINT=y/# CONFIG_KSU_HOOK_TRACEPOINT is not set/' "$DEFCONFIG" || true
+            echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> "$DEFCONFIG"
+          fi
 
       - name: 配置 TCP BBR 拥塞控制
         if: inputs.use_bbr
@@ -1215,6 +1260,19 @@ jobs:
                 FRAG="common/arch/arm64/configs/ksu.fragment"
                 diff "$DEFCONFIG.orig" "$DEFCONFIG" | grep '^>' | sed 's/^> //; s/^[[:space:]]*//' | grep -v '^[[:space:]]*#' > "$FRAG" || true
 
+                # 确保 FinaSU built-in + SUSFS inline 配置写入 defconfig 与 fragment
+                if [ "${{ inputs.ksu_variant }}" = "FinaSU" ]; then
+                  for fcfg in CONFIG_KALLSYMS=y CONFIG_KALLSYMS_ALL=y CONFIG_HEADERS_INSTALL=y; do
+                    grep -q "^${fcfg}$" "$DEFCONFIG" || echo "$fcfg" >> "$DEFCONFIG"
+                    grep -q "^${fcfg}$" "$FRAG" || echo "$fcfg" >> "$FRAG"
+                  done
+                  if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+                    for fcfg in CONFIG_KSU_HOOK_SUSFS_INLINE=y CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y; do
+                      grep -q "^${fcfg}$" "$DEFCONFIG" || echo "$fcfg" >> "$DEFCONFIG"
+                      grep -q "^${fcfg}$" "$FRAG" || echo "$fcfg" >> "$FRAG"
+                    done
+                  fi
+                fi
                 # 确保 defconfig 与 fragment 均含有 NOMOUNT 与 KEYS
                 if [ "${{ inputs.build_nomount }}" = "true" ]; then
                   grep -q "^CONFIG_NOMOUNT=y" "$DEFCONFIG" || echo "CONFIG_NOMOUNT=y" >> "$DEFCONFIG"
