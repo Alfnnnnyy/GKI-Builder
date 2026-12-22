@@ -284,6 +284,16 @@ jobs:
               ksrc = ksrc.replace(k_anchor, k_inject + k_anchor, 1)
               ks.write_text(ksrc, encoding="utf-8")
               print("Patched scripts/kallsyms.c for BakaSU/NoMount/BBG symbol hide")
+
+          # 3. Pin device-mapper block major to 253 so Lunaris libc.so custom_rom_hide
+          #    (which skips st_dev spoofing when major == 0xfd) matches mountinfo 1:1.
+          dm_c = Path("drivers/md/dm.c")
+          dsrc = dm_c.read_text(encoding="utf-8")
+          dm_anchor = "static unsigned int major = 0;\n"
+          assert dm_anchor in dsrc, "Missing static unsigned int major = 0; in drivers/md/dm.c"
+          dsrc = dsrc.replace(dm_anchor, "static unsigned int major = 253;\n", 1)
+          dm_c.write_text(dsrc, encoding="utf-8")
+          print("Patched drivers/md/dm.c: major = 253")
           PY
 
       - name: Apply CVE-2026-98260, 98499, 99491 patches
