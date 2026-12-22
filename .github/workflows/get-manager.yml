@@ -77,6 +77,10 @@ jobs:
           elif [ "${{ inputs.kernelsu_variant }}" == "BakaSU" ]; then
             echo "This is the BakaSU variant"
             git clone https://github.com/Baka-SU/BakaSU.git KernelSU
+          elif [ "${{ inputs.kernelsu_variant }}" == "FinaSU" ]; then
+            echo "This is the FinaSU variant (stable v2.1.1)"
+            git clone https://github.com/LyraVoid/FinaSU.git KernelSU
+            git -C KernelSU checkout v2.1.1
           elif [ "${{ inputs.kernelsu_variant }}" == "Official" ]; then
             echo "This is the Official"
             git clone https://github.com/tiann/KernelSU.git KernelSU
@@ -98,6 +102,8 @@ jobs:
             KSU_VERSION=40548
           elif [ "${{ inputs.kernelsu_variant }}" == "BakaSU" ]; then
             KSU_VERSION=$((30700 + KSU_GIT_VERSION))
+          elif [ "${{ inputs.kernelsu_variant }}" == "FinaSU" ]; then
+            KSU_VERSION=$((30000 + KSU_GIT_VERSION))
           elif [ "${{ inputs.kernelsu_variant }}" == "Official" ]; then
             KSU_VERSION=$((20000 + KSU_GIT_VERSION))
           elif [ "${{ inputs.kernelsu_variant }}" == "Next" ]; then
@@ -130,6 +136,24 @@ jobs:
             "SukiSU(40548)") LEGACY_RELEASE_TAG="v2.0.0-r34"; LEGACY_DIR="SukiSU_40548" ;;
             *) LEGACY_RELEASE_TAG="" ;;
           esac
+          if [ "${{ inputs.kernelsu_variant }}" == "FinaSU" ]; then
+            echo "下载官方稳定版 FinaSU Manager (v2.1.1)..."
+            mkdir -p "manager-artifacts/FinaSU-Manager-release"
+            MANAGER_URL=$(curl -fsSL "https://api.github.com/repos/LyraVoid/FinaSU/releases/tags/v2.1.1" |
+              jq -r '.assets[] | select(.name | startswith("FinaSU_") and endswith("-release.apk")) | .browser_download_url' |
+              head -n 1)
+            MANAGER_FILE=$(curl -fsSL "https://api.github.com/repos/LyraVoid/FinaSU/releases/tags/v2.1.1" |
+              jq -r '.assets[] | select(.name | startswith("FinaSU_") and endswith("-release.apk")) | .name' |
+              head -n 1)
+            if [ -z "$MANAGER_URL" ] || [ "$MANAGER_URL" == "null" ]; then
+              echo "未找到 FinaSU v2.1.1 官方 release Manager。"
+              exit 1
+            fi
+            curl -fL -o "manager-artifacts/FinaSU-Manager-release/$MANAGER_FILE" "$MANAGER_URL"
+            test -s "manager-artifacts/FinaSU-Manager-release/$MANAGER_FILE"
+            exit 0
+          fi
+
           if [ -n "$LEGACY_RELEASE_TAG" ]; then
             echo "下载 ${{ inputs.kernelsu_variant }} 管理器..."
             mkdir -p "manager-artifacts/$LEGACY_DIR"
